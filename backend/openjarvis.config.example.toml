@@ -1,0 +1,13 @@
+[engine]
+default = "cloud"
+
+[intelligence]
+default_model = "gemini-3.5-flash-lite"
+preferred_engine = "cloud"
+provider = "google"
+temperature = 0.3
+max_tokens = 900
+
+[agent]
+default_agent = "simple"
+context_from_memory = false

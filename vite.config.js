@@ -24,6 +24,13 @@ export default defineConfig(() => {
     },
     server: {
       host: "0.0.0.0",
+      proxy: {
+        "/autodash-ai-api": {
+          target: "http://127.0.0.1:8001",
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/autodash-ai-api/, ""),
+        },
+      },
     },
     preview: {
       host: "0.0.0.0",

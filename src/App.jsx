@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleMarker, MapContainer, Polyline, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import { DigitalSpeedGauge } from "./components/DigitalSpeedGauge";
+import { AutoDashAI } from "./components/AutoDashAI";
 import { MultimediaPanel } from "./components/MultimediaPanel";
 import { Vehicle3DViewer } from "./components/Vehicle3DViewer";
 import { VoiceAssistant } from "./components/VoiceAssistant";
@@ -8,11 +9,15 @@ import "leaflet/dist/leaflet.css";
 import {
   BatteryCharging,
   ArrowRight,
+  ArrowLeft,
+  Bot,
   CarFront,
   CloudSun,
   Gauge,
+  Lightbulb,
   Leaf,
   LocateFixed,
+  Map,
   MapPin,
   Minus,
   Palette,
@@ -29,6 +34,7 @@ import {
 import "./App.css";
 import { useVehicleGps } from "./hooks/useVehicleGps";
 import { adjustBatteryValue, batteryFromDistance, clampBattery } from "./utils/battery";
+import { createTabSpeechSummary } from "./utils/tabSpeechSummary";
 
 // Consumo de referencia: una carga completa permite recorrer 25 km.
 const KM_PER_FULL_BATTERY = 25;
@@ -291,6 +297,7 @@ function LeafletNavigationMap({ userLocation, selectedDestination, navigationDes
       onRouteUpdate({
         distanceKm: 0,
         durationMin: 0,
+        source: "none",
         recommendedSpeed: 0,
         nextInstruction: destination
           ? "Esperando ubicación actual..."
@@ -325,6 +332,7 @@ function LeafletNavigationMap({ userLocation, selectedDestination, navigationDes
         onRouteUpdate({
           distanceKm,
           durationMin,
+          source: "real",
           recommendedSpeed: Math.max(20, Math.min(90, Math.round(avgSpeed * 0.9))),
           nextInstruction: upcomingSteps[0]?.instruction || "Sigue la ruta hacia tu destino",
           upcomingSteps,
@@ -345,6 +353,7 @@ function LeafletNavigationMap({ userLocation, selectedDestination, navigationDes
         onRouteUpdate({
           distanceKm: fallbackDistanceKm,
           durationMin: fallbackDurationMin,
+          source: "simulated",
           recommendedSpeed: 58,
           nextInstruction: "Ruta local simulada: sigue el recorrido recomendado.",
           upcomingSteps: [
@@ -470,6 +479,21 @@ function App() {
   const [newTaskCategory, setNewTaskCategory] = useState("Vehículo");
   const [newTaskDue, setNewTaskDue] = useState("Hoy");
   const [draggedTaskId, setDraggedTaskId] = useState(null);
+  const [multimediaState, setMultimediaState] = useState({
+    available: false,
+    mode: "music",
+    selected: false,
+    selected_title: null,
+    selected_artist: null,
+    playing: false,
+    volume: 0.75,
+    position_seconds: 0,
+    tracks_available: 0,
+    stations_available: 0,
+  });
+  const [multimediaSpeechSummary, setMultimediaSpeechSummary] = useState("");
+  const [assistantSpeechSummary, setAssistantSpeechSummary] = useState("");
+  const multimediaPanelRef = useRef(null);
 
   useEffect(() => {
     localStorage.setItem("autodash-kanban-tasks", JSON.stringify(kanbanTasks));
@@ -481,10 +505,8 @@ function App() {
     useState("Esperando ubicación...");
 
   const [weatherError, setWeatherError] = useState("");
-  const [activeNav, setActiveNav] = useState(() => {
-    const query = new URLSearchParams(window.location.search);
-    return query.has("code") || query.has("error") ? "Multimedia" : "Inicio";
-  });
+  const [activeNav, setActiveNav] = useState("Inicio");
+  const [multimediaVisited, setMultimediaVisited] = useState(activeNav === "Multimedia");
 
   const navItems = [
     { id: "inicio", label: "Inicio", icon: Gauge },
@@ -493,6 +515,7 @@ function App() {
     { id: "historial", label: "Historial de consumo", icon: Settings },
     { id: "vehiculo", label: "Vehículo", icon: CarFront },
     { id: "mantenimiento", label: "Mantenimiento", icon: Wrench },
+    { id: "autodash-ai", label: "AUTODASH AI", icon: Bot },
   ];
 
   const [selectedDestination, setSelectedDestination] = useState(null);
@@ -510,6 +533,7 @@ function App() {
   const [routeInfo, setRouteInfo] = useState({
     distanceKm: 0,
     durationMin: 0,
+    source: "none",
     recommendedSpeed: 0,
     nextInstruction: "Selecciona un destino para iniciar",
     upcomingSteps: [],
@@ -561,6 +585,59 @@ function App() {
     : demoSpeed;
 
   const speedColor = getGaugeAccent(backgroundColor);
+  const currentTabSpeechText = createTabSpeechSummary(activeNav, {
+    home: {
+      speedKmh: Math.round(speedValue),
+      speedSource: gps.tracking ? "medida por GPS" : "velocidad de demostración",
+      batteryPercent,
+      autonomyKm: estimatedAutonomyKm,
+      distanceKm: gps.distanceKm,
+      weather: weather
+        ? {
+            location: weather.timezone,
+            current: {
+              temp: weather.current.temp,
+              humidity: weather.current.humidity,
+              windKmh: Number.isFinite(weather.current.wind_speed)
+                ? weather.current.wind_speed * 3.6
+                : null,
+              uvi: weather.current.uvi,
+              weather: weather.current.weather,
+            },
+          }
+        : null,
+      weatherStatus,
+      weatherIsSimulated: weatherStatus === "Modo local",
+    },
+    navigation: {
+      location: userLocation
+        ? `${userLocation.lat.toFixed(5)}, ${userLocation.lon.toFixed(5)}`
+        : locationError || null,
+      destination: selectedDestinationInfo
+        ? `${selectedDestinationInfo.name} · ${selectedDestinationInfo.city}`
+        : null,
+      routeSource: routeInfo.source,
+      distanceKm: routeInfo.source !== "none" ? routeInfo.distanceKm : null,
+      durationMin: routeInfo.source !== "none" ? routeInfo.durationMin : null,
+      recommendedSpeed: routeInfo.source !== "none" ? routeInfo.recommendedSpeed : null,
+      nextInstruction: routeInfo.source !== "none" ? routeInfo.nextInstruction : null,
+      upcomingSteps: routeInfo.source !== "none" ? routeInfo.upcomingSteps : [],
+    },
+    multimediaSummary: multimediaSpeechSummary,
+    history: {
+      period: consumptionPeriod,
+      totalKwh: consumptionPeriod === "week" ? "34.8" : "120.3",
+      averageKwhPer100Km: consumptionPeriod === "week" ? "5.9" : "5.7",
+      autonomyKm: estimatedAutonomyKm,
+      batteryPercent,
+      distanceKm: consumptionPeriod === "week" ? "589" : "2,108",
+      tripCount: 5,
+      chartLabels: CONSUMPTION_HISTORY[consumptionPeriod].labels,
+      chartValues: CONSUMPTION_HISTORY[consumptionPeriod].values,
+    },
+    tasks: kanbanTasks,
+    assistantSummary: assistantSpeechSummary,
+  });
 
   // Aplica el tema seleccionado a los estilos globales de la página.
   useEffect(() => {
@@ -752,6 +829,7 @@ function App() {
       setRouteInfo({
         distanceKm: 0,
         durationMin: 0,
+        source: "none",
         recommendedSpeed: 0,
         nextInstruction: "Selecciona un destino para iniciar",
         upcomingSteps: [],
@@ -818,6 +896,182 @@ function App() {
 
   function deleteKanbanTask(taskId) {
     setKanbanTasks((currentTasks) => currentTasks.filter((task) => task.id !== taskId));
+  }
+
+  function createAssistantTask(task) {
+    const categories = ["Vehículo", "Personal", "Hogar", "Trabajo"];
+    if (
+      typeof task?.title !== "string"
+      || !task.title.trim()
+      || task.title.trim().length > 120
+      || !categories.includes(task.category)
+      || typeof task.due !== "string"
+      || !task.due.trim()
+      || task.due.trim().length > 50
+    ) return false;
+
+    setKanbanTasks((currentTasks) => [
+      ...currentTasks,
+      {
+        id: `ai-task-${Date.now()}`,
+        title: task.title.trim(),
+        category: task.category,
+        due: task.due.trim(),
+        status: "todo",
+      },
+    ]);
+    return true;
+  }
+
+  function updateAssistantTaskStatus(taskId, status) {
+    const statuses = KANBAN_COLUMNS.map((column) => column.id);
+    if (!statuses.includes(status) || !kanbanTasks.some((task) => task.id === taskId)) return false;
+    setKanbanTasks((currentTasks) =>
+      currentTasks.map((task) => task.id === taskId ? { ...task, status } : task)
+    );
+    return true;
+  }
+
+  function navigateToTab(tab) {
+    if (tab === "Multimedia") setMultimediaVisited(true);
+    setActiveNav(tab);
+  }
+
+  function applyAssistantProposal(proposal) {
+    if (proposal.type === "create_task") return createAssistantTask(proposal);
+    if (proposal.type === "update_task_status") {
+      return updateAssistantTaskStatus(proposal.task_id, proposal.status);
+    }
+    if (proposal.type === "delete_task") {
+      if (!kanbanTasks.some((task) => task.id === proposal.task_id)) return false;
+      deleteKanbanTask(proposal.task_id);
+      return true;
+    }
+    if (proposal.type === "select_destination") {
+      if (!navigationDestinations.some((item) => item.id === proposal.destination_id)) return false;
+      setSelectedDestination(proposal.destination_id);
+      navigateToTab("Navegación");
+      return true;
+    }
+    if (proposal.type === "set_background") {
+      if (typeof proposal.color !== "string" || !/^#[0-9a-f]{6}$/i.test(proposal.color)) return false;
+      setBackgroundColor(proposal.color);
+      return true;
+    }
+    if (proposal.type === "set_theme") {
+      if (!["midnight", "light"].includes(proposal.theme) || proposal.theme === theme) return false;
+      setTheme(proposal.theme);
+      return true;
+    }
+    if (proposal.type === "set_demo_gear") {
+      if (!["P", "R", "N", "D"].includes(proposal.gear)) return false;
+      setSelectedGear(proposal.gear);
+      navigateToTab("Inicio");
+      return true;
+    }
+    if (proposal.type === "set_demo_speed") {
+      if (
+        gps.tracking
+        || !Number.isInteger(proposal.speed_kmh)
+        || proposal.speed_kmh < 0
+        || proposal.speed_kmh > 120
+      ) return false;
+      setDemoSpeed(proposal.speed_kmh);
+      navigateToTab("Inicio");
+      return true;
+    }
+    if (proposal.type === "set_battery_percent") {
+      if (!Number.isInteger(proposal.percent) || proposal.percent < 0 || proposal.percent > 100) {
+        return false;
+      }
+      setManualBattery(proposal.percent);
+      setManualBatteryInput(String(proposal.percent));
+      gps.resetDistance();
+      navigateToTab("Inicio");
+      return true;
+    }
+    if (proposal.type === "set_gps_tracking") {
+      if (proposal.enabled === gps.tracking) return false;
+      if (proposal.enabled) gps.startTracking();
+      else gps.stopTracking();
+      navigateToTab("Inicio");
+      return true;
+    }
+    if (proposal.type === "search_multimedia" || proposal.type === "play_multimedia") {
+      if (!multimediaPanelRef.current) return false;
+      setMultimediaVisited(true);
+      multimediaPanelRef.current.runAssistantSearch({
+        mode: proposal.mode,
+        query: proposal.query,
+        play: proposal.type === "play_multimedia",
+      });
+      navigateToTab("Multimedia");
+      return true;
+    }
+    if (proposal.type === "control_multimedia") {
+      if (!multimediaState.available || !multimediaState.selected) return false;
+      if (proposal.action === "pause" && !multimediaState.playing) return false;
+      if (proposal.action === "resume" && multimediaState.playing) return false;
+      if (
+        ["next", "previous"].includes(proposal.action)
+        && (multimediaState.mode !== "music" || multimediaState.tracks_available < 2)
+      ) return false;
+      if (!multimediaPanelRef.current) return false;
+      multimediaPanelRef.current.executeAssistantCommand({
+        type: "control_multimedia",
+        action: proposal.action,
+        mode: multimediaState.mode,
+      });
+      navigateToTab("Multimedia");
+      return true;
+    }
+    if (proposal.type === "set_multimedia_volume") {
+      if (
+        !multimediaState.available
+        || !Number.isFinite(proposal.volume)
+        || proposal.volume < 0
+        || proposal.volume > 1
+      ) return false;
+      if (!multimediaPanelRef.current) return false;
+      multimediaPanelRef.current.executeAssistantCommand({
+        type: "set_multimedia_volume",
+        volume: proposal.volume,
+        mode: multimediaState.mode,
+      });
+      navigateToTab("Multimedia");
+      return true;
+    }
+    if (proposal.type === "seek_multimedia") {
+      if (
+        !multimediaState.available
+        || multimediaState.mode !== "music"
+        || !multimediaState.selected
+        || !Number.isInteger(proposal.seconds)
+        || proposal.seconds < 0
+        || proposal.seconds > 30
+      ) return false;
+      if (!multimediaPanelRef.current) return false;
+      multimediaPanelRef.current.executeAssistantCommand({
+        type: "seek_multimedia",
+        seconds: proposal.seconds,
+        mode: "music",
+      });
+      navigateToTab("Multimedia");
+      return true;
+    }
+    return false;
+  }
+
+  function setAssistantMultimediaMode(mode) {
+    if (!["music", "radio"].includes(mode) || !multimediaPanelRef.current) return;
+    multimediaPanelRef.current.setAssistantMode(mode);
+    navigateToTab("Multimedia");
+  }
+
+  function setAssistantHistoryPeriod(period) {
+    if (!["week", "month"].includes(period)) return;
+    setConsumptionPeriod(period);
+    navigateToTab("Historial de consumo");
   }
 
   function handleMapDestinationSelect({ lat, lng }) {
@@ -947,7 +1201,7 @@ function App() {
               key={id}
               type="button"
               className={`nav-item ${activeNav === label ? "active" : ""}`}
-              onClick={() => setActiveNav(label)}
+              onClick={() => navigateToTab(label)}
             >
               <Icon size={23} />
               <span>{label}</span>
@@ -1003,12 +1257,30 @@ function App() {
               GPS
             </span>
             <VoiceAssistant
-              battery={manualBattery}
-              speed={demoSpeed}
-              weather={weather}
-              onNavigate={setActiveNav}
-              launcherPlacement="topbar"
+              activeTab={activeNav}
+              speechText={currentTabSpeechText}
             />
+            {!gps.tracking && (
+              <button
+                className="gps-map-button"
+                type="button"
+                aria-label="Activar GPS"
+                title="Activar GPS"
+                onClick={gps.startTracking}
+              >
+                <Map size={18} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              className="ai-tab-shortcut"
+              type="button"
+              aria-label="Abrir AutoDash AI"
+              title="Abrir AutoDash AI"
+              aria-pressed={activeNav === "AUTODASH AI"}
+              onClick={() => navigateToTab("AUTODASH AI")}
+            >
+              <Bot size={20} aria-hidden="true" />
+            </button>
 
             <div className="date-block">
               <span>{formattedTime}</span>
@@ -1094,7 +1366,7 @@ function App() {
 
         </header>
 
-        {activeNav === "Inicio" ? (
+        {activeNav === "Inicio" && (
           <>
             {/* Retícula principal: velocímetro a la izquierda y paneles a la derecha. */}
             <section className="dashboard-grid">
@@ -1121,21 +1393,41 @@ function App() {
 
                 </div>
 
-                <div className="speed-gear-selector" role="group" aria-label="Selector de marcha">
-                  <span>MARCHA</span>
-                  <div className="speed-gear-options">
-                    {["P", "R", "N", "D"].map((gear) => (
-                      <button
-                        key={gear}
-                        type="button"
-                        className={selectedGear === gear ? "active" : ""}
-                        aria-label={`Seleccionar marcha ${gear}`}
-                        aria-pressed={selectedGear === gear}
-                        onClick={() => setSelectedGear(gear)}
-                      >
-                        {gear}
-                      </button>
-                    ))}
+                <div className="speed-controls">
+                  <div className="speed-gear-selector" role="group" aria-label="Selector de marcha">
+                    <span>MARCHA</span>
+                    <div className="speed-gear-options">
+                      {["P", "R", "N", "D"].map((gear) => (
+                        <button
+                          key={gear}
+                          type="button"
+                          className={selectedGear === gear ? "active" : ""}
+                          aria-label={`Seleccionar marcha ${gear}`}
+                          aria-pressed={selectedGear === gear}
+                          onClick={() => setSelectedGear(gear)}
+                        >
+                          {gear}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="vehicle-indicators" role="group" aria-label="Indicadores visuales">
+                    <span>DIRECCIONALES / LUCES</span>
+                    <div className="vehicle-indicator-options">
+                      <label className="vehicle-indicator-toggle signal-toggle">
+                        <input type="checkbox" aria-label="Direccional izquierda (solo visual)" />
+                        <span><ArrowLeft size={16} aria-hidden="true" /></span>
+                      </label>
+                      <label className="vehicle-indicator-toggle signal-toggle">
+                        <input type="checkbox" aria-label="Direccional derecha (solo visual)" />
+                        <span><ArrowRight size={16} aria-hidden="true" /></span>
+                      </label>
+                      <label className="vehicle-indicator-toggle light-toggle">
+                        <input type="checkbox" aria-label="Luces (solo visual)" />
+                        <span><Lightbulb size={16} aria-hidden="true" /></span>
+                      </label>
+                    </div>
                   </div>
                 </div>
 
@@ -1143,24 +1435,13 @@ function App() {
                   <DigitalSpeedGauge value={speedValue} max={120} accent={speedColor} />
                 </div>
 
-                {!gps.tracking ? (
-
-                  <button
-                    className="primary-button"
-                    onClick={gps.startTracking}
-                  >
-                    Activar GPS
-                  </button>
-
-                ) : (
-
+                {gps.tracking && (
                   <button
                     className="secondary-button"
                     onClick={gps.stopTracking}
                   >
                     Detener GPS
                   </button>
-
                 )}
 
                 {/* Este deslizador permite demostrar el velocímetro sin desplazarse. */}
@@ -1454,7 +1735,7 @@ function App() {
               <button
                 type="button"
                 className="placeholder glass shortcut-card"
-                onClick={() => setActiveNav("Navegación")}
+                onClick={() => navigateToTab("Navegación")}
               >
                 <div className="shortcut-icon">
                   <MapPin size={28} />
@@ -1467,7 +1748,7 @@ function App() {
               <button
                 type="button"
                 className="placeholder glass shortcut-card"
-                onClick={() => setActiveNav("Multimedia")}
+                onClick={() => navigateToTab("Multimedia")}
               >
                 <div className="shortcut-icon">
                   <SlidersHorizontal size={28} />
@@ -1480,7 +1761,7 @@ function App() {
               <button
                 type="button"
                 className="placeholder glass shortcut-card"
-                onClick={() => setActiveNav("Historial de consumo")}
+                onClick={() => navigateToTab("Historial de consumo")}
               >
                 <div className="shortcut-icon">
                   <BatteryCharging size={28} />
@@ -1492,27 +1773,32 @@ function App() {
 
             </section>
           </>
-        ) : (
-          <section className="tab-view glass">
-            <div className="tab-view-header">
-              <div className={`heading-icon ${activeNav === "Navegación" ? "navigation-icon-frame" : activeNav === "Multimedia" ? "multimedia-icon-frame" : ""}`}>
-                {activeNav === "Navegación" && <MapPin size={24} />}
-                {activeNav === "Multimedia" && <SlidersHorizontal size={24} />}
-                {activeNav === "Historial de consumo" && <BatteryCharging size={24} />}
-                {activeNav === "Vehículo" && <CarFront size={24} />}
-                {activeNav === "Mantenimiento" && <Wrench size={24} />}
+        )}
+        <section
+          className={`tab-view glass ${activeNav === "AUTODASH AI" ? "tab-view-ai" : ""}`}
+          style={{ display: activeNav === "Inicio" ? "none" : undefined }}
+        >
+            {activeNav !== "AUTODASH AI" && (
+              <div className="tab-view-header">
+                <div className={`heading-icon ${activeNav === "Navegación" ? "navigation-icon-frame" : activeNav === "Multimedia" ? "multimedia-icon-frame" : ""}`}>
+                  {activeNav === "Navegación" && <MapPin size={24} />}
+                  {activeNav === "Multimedia" && <SlidersHorizontal size={24} />}
+                  {activeNav === "Historial de consumo" && <BatteryCharging size={24} />}
+                  {activeNav === "Vehículo" && <CarFront size={24} />}
+                  {activeNav === "Mantenimiento" && <Wrench size={24} />}
+                </div>
+                <div>
+                  <h2 className={activeNav === "Navegación" ? "navigation-title" : activeNav === "Multimedia" ? "multimedia-title" : ""}>{activeNav}</h2>
+                  <p className={activeNav === "Navegación" ? "navigation-subtitle" : activeNav === "Multimedia" ? "multimedia-subtitle" : ""}>
+                    {activeNav === "Navegación" && "Rutas, destino y seguimiento."}
+                    {activeNav === "Multimedia" && "Audio, entretenimiento y preferencias."}
+                    {activeNav === "Historial de consumo" && "Consumo energético y rendimiento del viaje."}
+                    {activeNav === "Vehículo" && "Diagrama técnico y estado general del vehículo solar."}
+                    {activeNav === "Mantenimiento" && "Estado del vehículo y tareas del servicio."}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className={activeNav === "Navegación" ? "navigation-title" : activeNav === "Multimedia" ? "multimedia-title" : ""}>{activeNav}</h2>
-                <p className={activeNav === "Navegación" ? "navigation-subtitle" : activeNav === "Multimedia" ? "multimedia-subtitle" : ""}>
-                  {activeNav === "Navegación" && "Rutas, destino y seguimiento."}
-                  {activeNav === "Multimedia" && "Audio, entretenimiento y preferencias."}
-                  {activeNav === "Historial de consumo" && "Consumo energético y rendimiento del viaje."}
-                  {activeNav === "Vehículo" && "Diagrama técnico y estado general del vehículo solar."}
-                  {activeNav === "Mantenimiento" && "Estado del vehículo y tareas del servicio."}
-                </p>
-              </div>
-            </div>
+            )}
 
             {activeNav === "Navegación" && (
               <div className="navigation-tab">
@@ -1584,8 +1870,127 @@ function App() {
               </div>
             )}
 
-            {activeNav === "Multimedia" && (
-              <MultimediaPanel />
+            <div style={{ display: activeNav === "Multimedia" ? "contents" : "none" }}>
+              <MultimediaPanel
+                ref={multimediaPanelRef}
+                enabled={multimediaVisited}
+                onAssistantState={setMultimediaState}
+                onReadableSummary={setMultimediaSpeechSummary}
+              />
+            </div>
+
+            {activeNav === "AUTODASH AI" && (
+              <AutoDashAI
+                context={{
+                  current_tab: activeNav,
+                  available_tabs: navItems.map(({ label }) => label),
+                  history_period: consumptionPeriod,
+                  theme,
+                  background_options: BACKGROUND_COLOR_PRESETS,
+                  navigation: {
+                    location: userLocation
+                      ? `${userLocation.lat.toFixed(5)}, ${userLocation.lon.toFixed(5)}`
+                      : null,
+                    destination: selectedDestinationInfo
+                      ? `${selectedDestinationInfo.name} · ${selectedDestinationInfo.city}`
+                      : null,
+                    distance_km: routeInfo.source !== "none" ? routeInfo.distanceKm : null,
+                    duration_min: routeInfo.source !== "none" ? routeInfo.durationMin : null,
+                    route_available: routeInfo.source !== "none" && routeInfo.distanceKm > 0,
+                    route_source: routeInfo.source,
+                    recommended_speed_kmh: routeInfo.source !== "none" ? routeInfo.recommendedSpeed : null,
+                    next_instruction: routeInfo.source !== "none" ? routeInfo.nextInstruction : null,
+                    upcoming_steps: routeInfo.source !== "none" ? routeInfo.upcomingSteps.slice(0, 3) : [],
+                    destinations: navigationDestinations.map(({ id, name, city }) => ({
+                      id,
+                      name,
+                      city,
+                    })),
+                  },
+                  weather: {
+                    available: Boolean(weather?.current),
+                    source: weather
+                      ? weatherStatus === "Modo local"
+                        ? "simulated"
+                        : "real"
+                      : "none",
+                    location: weather?.timezone || null,
+                    temperature_c: Number.isFinite(weather?.current?.temp)
+                      ? weather.current.temp
+                      : null,
+                    condition: weather?.current?.weather?.[0]?.description || null,
+                    humidity_percent: Number.isFinite(weather?.current?.humidity)
+                      ? weather.current.humidity
+                      : null,
+                    wind_kmh: Number.isFinite(weather?.current?.wind_speed)
+                      ? weather.current.wind_speed * 3.6
+                      : null,
+                    uv_index: Number.isFinite(weather?.current?.uvi)
+                      ? weather.current.uvi
+                      : null,
+                  },
+                  history: {
+                    period: consumptionPeriod,
+                    total_kwh: consumptionPeriod === "week" ? 34.8 : 120.3,
+                    average_kwh_per_100km: consumptionPeriod === "week" ? 5.9 : 5.7,
+                    autonomy_km: estimatedAutonomyKm,
+                    battery_percent: batteryPercent,
+                    distance_km: consumptionPeriod === "week" ? 589 : 2108,
+                    trip_count: 5,
+                    chart_labels: CONSUMPTION_HISTORY[consumptionPeriod].labels,
+                    chart_values: CONSUMPTION_HISTORY[consumptionPeriod].values,
+                    source: "simulated",
+                  },
+                  maintenance: {
+                    tasks: kanbanTasks.map(({ id, title, category, due, status }) => ({
+                      id,
+                      title,
+                      category,
+                      due,
+                      status,
+                    })),
+                  },
+                  multimedia: {
+                    options: ["Búsqueda de música en Deezer", "Búsqueda de emisoras en Radio Browser"],
+                    note: "Buscar requiere confirmación; reproducir requiere una propuesta play_multimedia confirmada por el usuario.",
+                    available: multimediaState.available,
+                    mode: multimediaState.mode,
+                    selected: multimediaState.selected,
+                    selected_title: multimediaState.selected_title,
+                    selected_artist: multimediaState.selected_artist,
+                    playing: multimediaState.playing,
+                    volume: multimediaState.volume,
+                    position_seconds: multimediaState.position_seconds,
+                    tracks_available: multimediaState.tracks_available,
+                    stations_available: multimediaState.stations_available,
+                  },
+                  battery: {
+                    percent: batteryPercent,
+                    source: gps.tracking
+                      ? "Estimación de la interfaz a partir del nivel manual y la distancia GPS; sin sensor físico de batería."
+                      : "Valor simulado/estimado a partir del nivel manual; sin conexión física al vehículo.",
+                  },
+                  vehicle: {
+                    gps_tracking: gps.tracking,
+                    gear: selectedGear,
+                    demo_speed_kmh: Math.round(demoSpeed),
+                    source: "simulated",
+                    tire_pressure_percent: 98,
+                    battery_life_percent: 92,
+                    remaining_cycles_estimate: 2840,
+                    solar_panel_percent: 86,
+                    solar_output_w: 312,
+                    solar_modules_ok: 4,
+                    battery_temperature_c: 28,
+                    solar_autonomy_km: 41,
+                  },
+                }}
+                onApplyProposal={applyAssistantProposal}
+                onNavigateTab={navigateToTab}
+                onSetHistoryPeriod={setAssistantHistoryPeriod}
+                onSetMultimediaMode={setAssistantMultimediaMode}
+                onReadableSummary={setAssistantSpeechSummary}
+              />
             )}
 
             {activeNav === "Historial de consumo" && (
@@ -1850,7 +2255,6 @@ function App() {
               </div>
             )}
           </section>
-        )}
 
       </main>
 

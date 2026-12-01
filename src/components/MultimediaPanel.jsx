@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   Disc3,
   Music2,
@@ -66,7 +66,11 @@ async function fetchRadioStations(searchTerm, signal) {
   return stations.filter((station) => station.url_resolved?.startsWith("https://"));
 }
 
-export function MultimediaPanel() {
+export const MultimediaPanel = forwardRef(function MultimediaPanel({
+  enabled,
+  onAssistantState,
+  onReadableSummary,
+}, ref) {
   const [mode, setMode] = useState("music");
   const [trackQuery, setTrackQuery] = useState("");
   const [tracks, setTracks] = useState([]);
@@ -90,6 +94,7 @@ export function MultimediaPanel() {
   const hlsInstanceRef = useRef(null);
 
   useEffect(() => {
+    if (!enabled) return undefined;
     const controller = new AbortController();
     fetchRadioStations("", controller.signal)
       .then(setStations)
@@ -98,7 +103,7 @@ export function MultimediaPanel() {
       })
       .finally(() => setRadioLoading(false));
     return () => controller.abort();
-  }, []);
+  }, [enabled]);
 
   useEffect(() => () => hlsInstanceRef.current?.destroy(), []);
 
@@ -107,11 +112,43 @@ export function MultimediaPanel() {
     if (radioAudioRef.current) radioAudioRef.current.volume = radioVolume;
   }, [trackVolume, radioVolume]);
 
-  async function searchDeezerTracks(event) {
-    event.preventDefault();
-    const searchTerm = trackQuery.trim();
+  useEffect(() => {
+    if (!enabled || !onAssistantState) return;
+    const selected = mode === "music" ? selectedTrack : selectedStation;
+    onAssistantState({
+      available: true,
+      mode,
+      selected: Boolean(selected),
+      selected_title: mode === "music" ? selectedTrack?.title || null : selectedStation?.name || null,
+      selected_artist: mode === "music" ? selectedTrack?.artist?.name || null : null,
+      playing: mode === "music" ? trackPlaying : radioPlaying,
+      volume: mode === "music" ? trackVolume : radioVolume,
+      position_seconds: Math.min(30, Math.max(0, Math.floor(trackPosition))),
+      tracks_available: tracks.length,
+      stations_available: stations.length,
+    });
+  }, [
+    mode,
+    selectedTrack,
+    selectedStation,
+    trackPlaying,
+    radioPlaying,
+    trackVolume,
+    radioVolume,
+    trackPosition,
+    tracks.length,
+    stations.length,
+    onAssistantState,
+    enabled,
+  ]);
+
+  async function searchDeezerTracks(event, query = trackQuery, autoPlay = false) {
+    event?.preventDefault();
+    const searchTerm = query.trim();
     if (!searchTerm) return;
 
+    setMode("music");
+    setTrackQuery(searchTerm);
     setTrackSearchLoading(true);
     setTrackError("");
     setTrackNotice("");
@@ -124,6 +161,7 @@ export function MultimediaPanel() {
       setTracks(foundTracks);
       setSelectedTrack(null);
       if (!foundTracks.length) setTrackNotice("No se encontraron canciones para esa búsqueda.");
+      else if (autoPlay) await playDeezerTrack(foundTracks[0]);
     } catch (error) {
       setTrackError(error.message || "No se pudo buscar en Deezer.");
     } finally {
@@ -179,14 +217,17 @@ export function MultimediaPanel() {
     void playDeezerTrack(tracks[nextIndex]);
   }
 
-  async function searchRadio(event) {
+  async function searchRadio(event, query = radioQuery, autoPlay = false) {
     event?.preventDefault();
+    setMode("radio");
+    setRadioQuery(query);
     setRadioLoading(true);
     setRadioError("");
     try {
-      const results = await fetchRadioStations(radioQuery, undefined);
+      const results = await fetchRadioStations(query, undefined);
       setStations(results);
       if (!results.length) setRadioError("No se encontraron streams HTTPS para esa búsqueda.");
+      else if (autoPlay) await playStation(results[0]);
     } catch (error) {
       setRadioError(error.message || "No se pudo consultar la radio online.");
     } finally {
@@ -258,6 +299,95 @@ export function MultimediaPanel() {
       setRadioPlaying(false);
     }
   }
+
+  function runAssistantSearch({ mode: searchMode, query, play = false }) {
+    if (searchMode === "radio") {
+      void searchRadio(undefined, query, play);
+    } else {
+      void searchDeezerTracks(undefined, query, play);
+    }
+  }
+
+  function executeAssistantCommand(command) {
+    const commandMode = command.mode === "radio" ? "radio" : "music";
+    setMode(commandMode);
+    if (command.type === "control_multimedia") {
+      if (commandMode === "music") {
+        if (command.action === "pause") trackAudioRef.current?.pause();
+        if (command.action === "resume") toggleTrackPlayback();
+        if (command.action === "next") skipTrack("next");
+        if (command.action === "previous") skipTrack("previous");
+      } else if (command.action === "pause") {
+        radioAudioRef.current?.pause();
+      } else if (command.action === "resume") {
+        toggleRadioPlayback();
+      }
+      return;
+    }
+
+    if (command.type === "set_multimedia_volume") {
+      if (commandMode === "radio") setRadioVolume(command.volume);
+      else setTrackVolume(command.volume);
+      return;
+    }
+
+    if (command.type === "seek_multimedia") {
+      const position = Math.min(30, Math.max(0, command.seconds));
+      setTrackPosition(position);
+      if (trackAudioRef.current) trackAudioRef.current.currentTime = position;
+    }
+  }
+
+  useImperativeHandle(ref, () => ({
+    runAssistantSearch,
+    setAssistantMode: (nextMode) => setMode(nextMode),
+    executeAssistantCommand,
+  }));
+
+  useEffect(() => {
+    if (!onReadableSummary) return;
+
+    const summary = mode === "music"
+      ? [
+          "Música en Deezer.",
+          trackQuery.trim() ? `Búsqueda actual: ${trackQuery.trim()}.` : "No hay una búsqueda de música escrita.",
+          trackSearchLoading ? "La búsqueda está en curso." : `${tracks.length} resultados disponibles.`,
+          ...tracks.slice(0, 5).map((track) => `${track.title}, de ${track.artist?.name || "artista desconocido"}.`),
+          selectedTrack
+            ? `${selectedTrack.title}, de ${selectedTrack.artist?.name || "artista desconocido"}, está seleccionada y ${trackPlaying ? "reproduciéndose" : "en pausa"}.`
+            : "",
+          trackNotice,
+          trackError,
+        ]
+      : [
+          "Radio online.",
+          radioQuery.trim() ? `Búsqueda actual: ${radioQuery.trim()}.` : "Emisoras disponibles.",
+          radioLoading ? "Se están cargando las emisoras." : `${stations.length} emisoras disponibles.`,
+          ...stations.slice(0, 5).map((station) => `${station.name}${station.country ? `, ${station.country}` : ""}.`),
+          selectedStation
+            ? `${selectedStation.name} está seleccionada y ${radioPlaying ? "reproduciéndose en vivo" : "en pausa"}.`
+            : "",
+          radioError,
+        ];
+
+    onReadableSummary(summary.filter(Boolean).join(" "));
+  }, [
+    mode,
+    trackQuery,
+    tracks,
+    selectedTrack,
+    trackSearchLoading,
+    trackPlaying,
+    trackNotice,
+    trackError,
+    radioQuery,
+    stations,
+    selectedStation,
+    radioLoading,
+    radioPlaying,
+    radioError,
+    onReadableSummary,
+  ]);
 
   return (
     <div className={`multimedia-panel ${mode === "music" ? "multimedia-music-mode" : "multimedia-radio-mode"}`}>
@@ -421,4 +551,4 @@ export function MultimediaPanel() {
       <audio ref={radioAudioRef} className="media-audio-element" onPause={() => setRadioPlaying(false)} onPlay={() => setRadioPlaying(true)} />
     </div>
   );
-}
+});

@@ -58,6 +58,9 @@ El flujo de GitHub Actions compila y valida la app en cada pull request hacia `m
 `https://jona-edu0.github.io/Autodash-Web/`
 
 En GitHub, configura **Settings > Pages > Build and deployment > Source** como **GitHub Actions**. La URL estará disponible cuando termine correctamente la primera ejecución del flujo.
+
+Para consultar la auditoría técnica del backend y la preparación para AWS, revisa [AUDITORIA_TECNICA_AWS.md](./AUDITORIA_TECNICA_AWS.md).
+Para compilar y ejecutar AutoDash AI localmente con Docker, consulta [AUTODASH_AI_README.md](./AUTODASH_AI_README.md).
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.

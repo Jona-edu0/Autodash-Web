@@ -54,17 +54,24 @@
 .vehicle-title p { position: relative; top: -6px; display: flex; align-items: center; gap: 9px; margin: 4px 0 0; color: var(--muted); font-size: clamp(0.82rem, 1.3vw, 1.08rem); font-weight: 600; }
 .vehicle-title p span { color: #4da98f; font-weight: 800; }
 .topbar-info { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+.ai-tab-shortcut { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; padding: 0; border: 1px solid rgba(255,255,255,0.22); border-radius: 50%; background: rgba(255,255,255,0.2); color: var(--text-strong); cursor: pointer; transition: background 160ms ease, border-color 160ms ease, transform 160ms ease; }
+.ai-tab-shortcut:hover, .ai-tab-shortcut[aria-pressed="true"] { border-color: rgba(36,143,125,0.45); background: rgba(60,171,148,0.18); }
+.ai-tab-shortcut:hover { transform: translateY(-1px); }
+.ai-tab-shortcut:focus-visible { outline: 2px solid #45ad9a; outline-offset: 2px; }
+.gps-map-button { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,0.22); border-radius: 50%; background: rgba(255,255,255,0.2); color: var(--text-strong); cursor: pointer; transition: background 160ms ease, border-color 160ms ease, transform 160ms ease; }
+.gps-map-button:hover { border-color: rgba(36,143,125,0.45); background: rgba(60,171,148,0.18); transform: translateY(-1px); }
+.gps-map-button:focus-visible { outline: 2px solid #45ad9a; outline-offset: 2px; }
 .connection, .date-block { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid rgba(112,124,135,0.18); border-radius: 999px; background: rgba(255,255,255,0.18); color: var(--muted); font-size: 0.82rem; font-weight: 700; }
 .date-block { min-width: 150px; justify-content: center; }
 .date-block span + span { color: var(--soft); }
 .theme-button, .color-picker-trigger { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid rgba(109,124,136,0.18); border-radius: 50%; background: rgba(255,255,255,0.2); color: var(--text); cursor: pointer; }
 .theme-button { font: inherit; }
 .color-picker-control { position: relative; }
-.color-picker-trigger { position: relative; overflow: hidden; border-radius: 12px; transition: background 160ms ease, border-color 160ms ease, transform 160ms ease; }
-.color-picker-trigger:hover, .color-picker-trigger[aria-expanded="true"] { border-color: rgba(22,124,120,0.38); background: rgba(255,255,255,0.38); transform: translateY(-1px); }
+.color-picker-trigger { position: relative; overflow: hidden; border-radius: 12px; border-color: color-mix(in srgb, var(--app-bg) 72%, var(--text-strong)); background: color-mix(in srgb, var(--app-bg) 72%, white); transition: background 160ms ease, border-color 160ms ease, transform 160ms ease; }
+.color-picker-trigger:hover, .color-picker-trigger[aria-expanded="true"] { border-color: color-mix(in srgb, var(--app-bg) 55%, #167c78); background: color-mix(in srgb, var(--app-bg) 58%, white); transform: translateY(-1px); }
 .color-picker-trigger svg { position: relative; z-index: 1; filter: drop-shadow(0 1px 1px rgba(255,255,255,0.75)); }
 .color-picker-current { position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,0.92); border-radius: 50%; background: var(--selected-color); box-shadow: 0 1px 4px rgba(31,42,51,0.28); }
-.color-picker-panel { position: absolute; top: calc(100% + 12px); right: 0; z-index: 100; width: 280px; padding: 16px; border: 1px solid rgba(255,255,255,0.72); border-radius: 18px; background: linear-gradient(145deg, rgba(247,249,250,0.96), rgba(225,231,233,0.94)); box-shadow: 0 18px 48px rgba(31,42,51,0.18), inset 0 1px 0 rgba(255,255,255,0.9); backdrop-filter: blur(22px) saturate(150%); animation: picker-enter 160ms ease-out; }
+.color-picker-panel { position: absolute; top: calc(100% + 12px); right: 0; z-index: 100; width: 280px; padding: 16px; border: 1px solid rgba(255,255,255,0.72); border-radius: 18px; background: linear-gradient(145deg, color-mix(in srgb, var(--app-bg) 92%, white), color-mix(in srgb, var(--app-bg) 82%, #dfe7ee)); box-shadow: 0 18px 48px rgba(31,42,51,0.18), inset 0 1px 0 rgba(255,255,255,0.9); backdrop-filter: blur(22px) saturate(150%); animation: picker-enter 160ms ease-out; }
 .color-picker-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .color-picker-heading > div { display: flex; flex-direction: column; gap: 2px; }
 .color-picker-heading strong { color: var(--text-strong); font-size: 0.95rem; }
@@ -109,23 +116,32 @@
   font-size: 0.88rem;
 }
 
-.speed-gear-selector {
+.speed-controls {
   position: absolute;
   z-index: 2;
   top: 16px;
   right: 16px;
   display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.speed-gear-selector,
+.vehicle-indicators {
+  display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 5px;
 }
 
-.card .speed-gear-selector > span {
+.card .speed-gear-selector > span,
+.card .vehicle-indicators > span {
   color: var(--muted);
   font-size: 0.52rem;
   font-weight: 800;
   letter-spacing: 0.16em;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .speed-gear-options {
@@ -180,12 +196,77 @@
   outline-offset: 2px;
 }
 
+.vehicle-indicator-options {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid rgba(103, 124, 138, 0.24);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.58), 0 3px 8px rgba(31, 42, 51, 0.08);
+}
+
+.vehicle-indicator-toggle {
+  position: relative;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  cursor: pointer;
+}
+
+.vehicle-indicator-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.vehicle-indicator-toggle span {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.vehicle-indicator-toggle:hover input:not(:checked) + span {
+  background: rgba(255, 255, 255, 0.34);
+  color: var(--text-strong);
+}
+
+.vehicle-indicator-toggle input:focus-visible + span {
+  outline: 2px solid #d5f3a5;
+  outline-offset: 2px;
+}
+
+.signal-toggle input:checked + span {
+  border-color: rgba(191, 131, 18, 0.55);
+  background: linear-gradient(145deg, #ffe5a0, #f8c64e);
+  box-shadow: 0 0 12px rgba(248, 198, 78, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  color: #704900;
+}
+
+.light-toggle input:checked + span {
+  border-color: rgba(33, 134, 139, 0.48);
+  background: linear-gradient(145deg, #bff4ef, #6fd8d0);
+  box-shadow: 0 0 12px rgba(82, 205, 196, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  color: #075d5d;
+}
+
 /* Espacio del velocímetro y control deslizante usado para la demostración. */
 .speedometer { display: flex; flex: 1; min-height: 0; align-items: flex-start; justify-content: center; margin: 10px 0 0; }
 .speedometer-widget { width: min(100%, 390px); margin: 0 auto; transform: translate(-2px, -15px) scale(1.04); filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.4)); }
 .speedometer-widget svg { display: block; overflow: visible; margin: 0 auto; }
 .speedometer-widget .speedometer { overflow: visible; }
-.speed-demo-control { margin: 10px 2px 0; }
+.speed-demo-control { display: none; }
 .speed-demo-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 0.78rem; }
 .speed-demo-label strong { color: var(--text-strong); font-size: 0.82rem; white-space: nowrap; }
 .speed-demo-control input[type="range"] { display: block; width: 100%; height: 20px; margin: 4px 0 0; accent-color: #21c9d8; cursor: pointer; }
@@ -756,6 +837,18 @@
   border: 1px solid var(--panel-border);
   border-radius: 20px;
   background: linear-gradient(135deg, rgba(255,255,255,0.24), rgba(255,255,255,0.08));
+}
+.tab-view-ai {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+}
+.tab-view-ai > .autodash-ai {
+  width: 100%;
+  min-height: 0;
+  border-radius: 20px;
 }
 .main-area:has(.kanban-board) {
   overflow-y: auto;
@@ -1615,10 +1708,13 @@
   .card-heading h2 { font-size: 1.1rem; }
   .battery-status { gap: 5px; }
   .battery-meter { gap: 5px; padding: 5px; }
-  .speed-gear-selector { top: 12px; right: 12px; }
-  .card .speed-gear-selector > span { display: none; }
+  .speed-controls { top: 12px; right: 12px; gap: 6px; }
+  .card .speed-gear-selector > span, .card .vehicle-indicators > span { display: none; }
   .speed-gear-options { gap: 2px; padding: 2px; }
   .speed-gear-options button { width: 23px; height: 23px; font-size: 0.72rem; }
+  .vehicle-indicator-options { gap: 2px; padding: 2px; }
+  .vehicle-indicator-toggle { width: 23px; height: 23px; }
+  .vehicle-indicator-toggle svg { width: 14px; height: 14px; }
 }
 
 .welcome-screen {
