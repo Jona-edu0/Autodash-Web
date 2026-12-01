@@ -660,27 +660,43 @@ async def chat(
 ):
     if not await run_in_threadpool(_authorized, authorization):
         raise HTTPException(status_code=401, detail="Autenticación requerida.")
+
     if not _is_configured():
         raise HTTPException(
             status_code=503,
             detail="Configura OpenJarvis y GOOGLE_API_KEY en el backend.",
         )
+
     try:
-        raw_response = await run_in_threadpool(_ask_openjarvis, _build_prompt(payload))
+        raw_response = await run_in_threadpool(
+            _ask_openjarvis, _build_prompt(payload)
+        )
     except Exception as error:
         provider_status, detail = _provider_error_detail(error)
+        provider_message = getattr(error, "message", None)
+
+        if not isinstance(provider_message, str):
+            provider_message = ""
+
+        provider_message = provider_message[:500]
+
         logger.error(
-            "Fallo de OpenJarvis (%s; HTTP %s).",
+            "Fallo de OpenJarvis (%s; HTTP %s; estado %s): %s",
             type(error).__name__,
             provider_status if provider_status is not None else "desconocido",
+            getattr(error, "status", "desconocido"),
+            provider_message or "Sin mensaje detallado del proveedor.",
         )
+
         raise HTTPException(
             status_code=502,
             detail=detail,
         ) from None
+
     if not isinstance(raw_response, str) or not raw_response.strip():
         raise HTTPException(
             status_code=502,
             detail="OpenJarvis devolvió una respuesta vacía.",
         )
+
     return _parse_assistant_result(raw_response, payload.context)
